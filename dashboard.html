@@ -1883,7 +1883,7 @@ function fullLoadBanner() {
 }
 function monthViewOn() { return MONTH_VIEW && isConfigured(API_ENDPOINTS.GET_RECORDS); }
 /* Ledger screen = one month. Verify / audit / queries / critical need pending items from every month. */
-function datasetKey() { return (monthViewOn() && (currentView === 'ledger' || (currentView === 'critical' && balancesOn()))) ? selectedMonth : ''; }
+function datasetKey() { return (monthViewOn() && (currentView === 'ledger' || currentView === 'critical' || currentView === 'queries' || currentView === 'config')) ? selectedMonth : ''; }
 function entriesKey() {
   const k = (loadedKey === null) ? datasetKey() : loadedKey;
   return k ? LOCAL_ENTRIES_KEY + ':' + k : LOCAL_ENTRIES_KEY;
@@ -4080,7 +4080,7 @@ function renderApp() {
   if (isAuditor() && currentView === 'ledger') currentView = 'audit';
   const nav = renderViewNav();
   let body;
-  const needsFull = ['audit', 'verify', 'queries'].indexOf(currentView) !== -1 && monthViewOn() && loadedKey === '';
+  const needsFull = ['audit', 'verify'].indexOf(currentView) !== -1 && monthViewOn() && loadedKey === '';
   const fullBanner = (needsFull && fullState !== 'ready') ? fullLoadBanner() : '';
   switch (currentView) {
     case 'audit':    body = renderAuditQueueView();    break;
@@ -4580,9 +4580,35 @@ function notify(event, payload) {
 }
 
 /* --- BALANCES (unchanged from R2) --------------------------------- */
+/* Current cash-in-hand per branch from data that is ALREADY in the browser, so the Critical Cash
+   badge and tab never trigger a sync. Two sources are exact:
+     - every month loaded (loadedKey === ''):   plain sum of all entries
+     - the current month loaded:                carried-forward opening + that month's credits - debits
+   Looking at an older month keeps the last exact figures instead of showing that month's closing. */
+let LOCAL_BAL = null;           // { branchCode: { balance, lastAt } } or null until an exact source has loaded
+function rebuildLocalBalances() {
+  const everything = (loadedKey === '');
+  const currentMonth = (loadedKey !== null && loadedKey === currentMonthKey() && openingsState === 'ok');
+  if (!everything && !currentMonth) return;                 // keep the last exact figures
+  const m = {};
+  const mk = c => (m[c] || (m[c] = { balance: everything ? 0 : (Number(OPENINGS[c]) || 0), lastAt: '' }));
+  SCOPED_BRANCHES.forEach(b => mk(b.code));
+  for (let i = 0; i < STORED_ENTRIES.length; i++) {
+    const e = STORED_ENTRIES[i]; if (!e || !e.branch) continue;
+    if (!everything && String(e.date || '').slice(0, 7) !== loadedKey) continue;
+    const x = mk(e.branch);
+    x.balance += (e.direction === 'in') ? (Number(e.receivedAmount) || 0) : -(Number(e.expenseAmount) || 0);
+    if (e.date && e.date > x.lastAt) x.lastAt = e.date;
+  }
+  LOCAL_BAL = m;
+}
 function branchBalanceAllTime(code) {
   if (balancesOn() && BRANCH_BALANCES) {
     const x = BRANCH_BALANCES[code];
+    return { balance: x ? x.balance : 0, credit: 0, debit: 0, lastAt: x ? x.lastAt : '' };
+  }
+  if (LOCAL_BAL) {
+    const x = LOCAL_BAL[code];
     return { balance: x ? x.balance : 0, credit: 0, debit: 0, lastAt: x ? x.lastAt : '' };
   }
   let credit = 0, debit = 0, lastAt = '';
@@ -4609,6 +4635,7 @@ function classifyBranch(code) {
            lastAt: b.lastAt, threshold: t, status: status, shortfall: Math.max(0, t - b.balance) };
 }
 function criticalRows() {
+  if (!balancesOn()) { rebuildLocalBalances(); if (!LOCAL_BAL) return []; }   // nothing exact loaded yet: show no false count
   if (balancesOn() && !BRANCH_BALANCES) return [];   // not loaded yet — never show a false ₹0
   return SCOPED_BRANCHES.map(b => classifyBranch(b.code))
     .filter(r => r.status !== 'NORMAL')
@@ -4655,7 +4682,7 @@ function setView(v) {
                  critical:canSeeCritical, config:canConfigure };
   if (gate[v] && !gate[v]()) { showToast('You do not have access to this page.', 'error'); return; }
   currentView = v; currentPage = 1;
-  if (v === 'critical') loadBalances();
+  if (v === 'critical' && BRANCH_BALANCES === null) loadBalances();   // already loaded after the ledger sync: no extra call
   bootstrapApp();
 }
 function toggleGroup(key) { expanded[key] = !expanded[key]; bootstrapApp(); }
@@ -4927,7 +4954,8 @@ function renderBranchQueriesView() {
   const filtered = taskBranch !== 'ALL' || String(taskSearch || '').trim() !== '';
   const multiBranch = SCOPED_BRANCHES.length > 1;
 
-  let h = `<h2 class="section-title">My Tasks
+  let h = (monthViewOn() && loadedKey) ? `<div class="stale-banner" style="background:#eef5fb;border-color:#cfe0f0;color:#1d4f7c;"><span>Tasks shown for the month loaded in the Ledger (${escapeHtml(loadedKey)}). Pick another month in the Ledger to see older tasks.</span></div>` : '';
+  h += `<h2 class="section-title">My Tasks
     <span class="st-sub">${returnedAll.length} returned · ${awaitingAll.length} awaiting documents · ${inFlightAll.length} in review</span></h2>`;
 
   if (!returnedAll.length && !awaitingAll.length && !inFlightAll.length) {
@@ -5303,13 +5331,13 @@ function renderCriticalView() {
   const crit = rows.filter(r => r.status === 'CRITICAL'), warn = rows.filter(r => r.status === 'WARNING');
   const shortfall = crit.reduce((s, r) => s + r.shortfall, 0);
   const stale = !lastSyncedAt || (Date.now() - lastSyncedAt > 300000);
-  const balLoading = balancesOn() && !BRANCH_BALANCES;
+  const balLoading = balancesOn() ? !BRANCH_BALANCES : !LOCAL_BAL;
   // Dynamically extract unique regions from the user's available scope
   const uniqueRegions = [...new Set(SCOPED_BRANCHES.map(b => regionOf(b.code)))].filter(Boolean);
   const regions = uniqueRegions.map(r => ({ code: r, name: r }));
 
   let h = '';
-  if (balLoading) h += `<div class="stale-banner"><span>⏳</span><span>Loading branch balances…</span></div>`;
+  if (balLoading) h += `<div class="stale-banner"><span>⏳</span><span>${balancesOn() ? 'Loading branch balances' : 'Waiting for this month\'s ledger and opening balances'}…</span></div>`;
   if (stale) h += `<div class="stale-banner"><span>⚠</span><span>Showing cached figures — last synchronised ${lastSyncedAt?fmtStamp(new Date(lastSyncedAt).toISOString()):'never'}.</span>
     <button class="btn sm secondary" onclick="manualSync(event)" style="margin-left:auto;">Sync now</button></div>`;
 
@@ -5356,6 +5384,7 @@ function renderCriticalView() {
    SETTINGS
    ================================================================ */
 function renderConfigView() {
+  if (!(balancesOn() && BRANCH_BALANCES)) rebuildLocalBalances();     // exact figures from the loaded ledger, no sync
   return `<h2 class="section-title">Settings <span class="st-sub">Thresholds, audit SLA and per-branch overrides</span></h2>
   <div class="analytics-card"><h3>Global Thresholds</h3>
     <div class="cfg-row"><label>Critical cash threshold<span class="cfg-hint">A branch at or below this figure is flagged Critical.</span></label>
@@ -5374,7 +5403,7 @@ function renderConfigView() {
       <th>Branch</th><th>Region</th><th style="text-align:right;">Current Balance</th><th style="text-align:right;">Threshold Override</th>
     </tr></thead><tbody>${BRANCH_CONFIG.map(b=>`<tr>
       <td style="font-weight:700;">${escapeHtml(b.name)}</td><td>${escapeHtml(regionName(regionOf(b.code)))}</td>
-      <td class="mono" style="text-align:right;">${formatINR(branchBalanceAllTime(b.code).balance)}</td>
+      <td class="mono" style="text-align:right;">${(!balancesOn() && !LOCAL_BAL) ? '' : formatINR(branchBalanceAllTime(b.code).balance)}</td>
       <td style="text-align:right;"><input class="form-ctrl mono" type="number" min="0" style="width:130px;display:inline-block;text-align:right;"
         id="thr_${b.code}" value="${APP_CONFIG.branchThresholds[b.code]!==undefined?APP_CONFIG.branchThresholds[b.code]:''}"
         placeholder="${APP_CONFIG.criticalThreshold}"></td></tr>`).join('')}</tbody></table></div>
