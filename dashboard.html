@@ -1780,8 +1780,8 @@ const LOCAL_ENTRIES_KEY = 'petty_cash_records_v2';
 /* ================================================================
    MONTH-WISE LEDGER
    Only the selected month is loaded into the browser. Each branch's
-   OPENING balance (closing of the previous month) comes from the flow
-   (Office Script), so the running balance and cash-in-hand stay correct.
+   OPENING balance (closing of the previous month) comes from the sheet's
+   Actual in Hand, so the running balance and cash-in-hand stay correct.
    Set MONTH_VIEW = false to go back to loading everything.
    ================================================================ */
 const MONTH_VIEW = true;
@@ -1914,88 +1914,106 @@ function loadOpeningsFromCache(key) {
   } catch (e) {}
 }
 
+/* --- FRONTEND CARRY-FORWARD ------------------------------------------
+   Only the selected month is loaded, so the browser cannot add up older
+   months itself. Instead every month that loads leaves behind its CLOSING
+   (opening + in - out, per branch). The next month's opening is then that
+   closing, so the balance carries forward month after month without
+   loading old data. */
+const CLOSINGS_KEY = 'petty_cash_closings_v1';
+function prevMonthKey(key) { const p = String(key).split('-').map(Number); const d = new Date(p[0], p[1] - 2, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function saveClosings(key, opening, rows) {
+  const out = {}; Object.keys(opening || {}).forEach(b => { out[b] = Number(opening[b]) || 0; });
+  (rows || []).forEach(r => {
+    if (!r || !r.branch || !r.date || String(r.date).slice(0, 7) !== key) return;
+    out[r.branch] = (out[r.branch] || 0) + (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0));
+  });
+  try { IDBKV.setItem(CLOSINGS_KEY + ':' + key, JSON.stringify({ map: out, at: Date.now() })); } catch (e) {}
+}
+function readClosings(key) {
+  try { const c = JSON.parse(IDBKV.getItem(CLOSINGS_KEY + ':' + key)); return (c && c.map) ? c.map : null; } catch (e) { return null; }
+}
+/* Opening from the sheet's own "Actual in Hand" (record.actualInHand = balance
+   right after that entry). For every branch the earliest-ENTERED record of the
+   month gives: opening = actualInHand - (in - out). */
+function openingsFromActualInHand(rows, key) {
+  const first = {};
+  (rows || []).forEach(r => {
+    if (!r || !r.branch || !r.date || String(r.date).slice(0, 7) !== key) return;
+    const raw = r.actualInHand; if (raw === undefined || raw === null || String(raw).trim() === '') return;
+    const bal = Number(String(raw).replace(/,/g, '')); if (!isFinite(bal)) return;
+    const f = first[r.branch];
+    if (!f || txNum(r.id) < txNum(f.id)) first[r.branch] = { id: r.id, bal: bal, net: (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0)) };
+  });
+  const map = {}; Object.keys(first).forEach(b => { map[b] = Math.round((first[b].bal - first[b].net) * 100) / 100; });
+  return map;
+}
+/* Opening per branch, best source first:
+   1 earlier rows that came along   2 the sheet's Actual in Hand
+   3 previous month's closing saved in this browser */
 function applyOpenings(data, key, rows) {
   if (!key) { OPENINGS = {}; openingsState = 'ok'; return; }
-  const map = {}; let ok;
-  if (data && !Array.isArray(data) && Array.isArray(data.openings)) {
-    data.openings.forEach(r => { if (r && r.month === key && r.branch) map[r.branch] = Number(r.opening) || 0; });
-    ok = data.openings.length > 0;
-  } else {
-    /* Old-style flow returned every row: opening = everything dated before this month. */
-    const from = key + '-01';
-    (rows || []).forEach(r => {
-      if (r && r.branch && r.date && String(r.date).slice(0, 10) < from) {
-        map[r.branch] = (map[r.branch] || 0) + (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0));
-      }
-    });
-    ok = true;
-  }
-  /* Keep branches that were completed by ensureOpenings() below. */
-  const ex = OPENINGS_EXTRA[key];
-  if (ex) Object.keys(ex.map).forEach(b => { if (map[b] === undefined) map[b] = ex.map[b]; });
+  const map = {}; const from = key + '-01';
+  const prior = {};
+  (rows || []).forEach(r => {
+    if (r && r.branch && r.date && String(r.date).slice(0, 10) < from)
+      prior[r.branch] = (prior[r.branch] || 0) + (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0));
+  });
+  Object.keys(prior).forEach(b => { if (map[b] === undefined) map[b] = prior[b]; });
+  const aih = openingsFromActualInHand(rows, key);
+  Object.keys(aih).forEach(b => { if (map[b] === undefined) map[b] = aih[b]; });
+  const prev = readClosings(prevMonthKey(key));
+  if (prev) Object.keys(prev).forEach(b => { if (map[b] === undefined) map[b] = prev[b]; });
+  const ok = Object.keys(map).length > 0;
   OPENINGS = map; openingsState = ok ? 'ok' : 'missing';
   try { IDBKV.setItem(OPENINGS_KEY + ':' + key, JSON.stringify({ map: map, ok: ok })); } catch (e) {}
+  if (ok) saveClosings(key, map, rows);     // this month's closing = next month's opening
 }
 
-/* --- OPENINGS FOR EVERY BRANCH OF A MULTI-BRANCH USER ---------------
-   The flow scopes the opening balances by the single `branch` value (the
-   user's first branch), so a user with several branches (or a regional
-   manager) got a correct opening for the first branch only and 0 for the
-   rest. For every allowed branch the flow did not return, ask it once
-   for that branch alone, exactly like a single-branch user, and keep the
-   result for 30 minutes. */
-const OPENINGS_EXTRA = {};   // monthKey -> { at, map }
-const OPENINGS_EXTRA_TTL_MS = 30 * 60 * 1000;
-function openingFromResponse(data, key, code) {
-  if (data && !Array.isArray(data) && Array.isArray(data.openings)) {
-    const r = data.openings.find(o => o && o.month === key && o.branch === code);
-    return r ? (Number(r.opening) || 0) : 0;
+function nextMonthKey(key) { const p = String(key).split('-').map(Number); const d = new Date(p[0], p[1], 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+/* One-time build of every month's closing from ALL records. Loads everything once, adds up month by month per branch, saves the
+   closing of every month — including months with no entries — so any month
+   opens with the right opening balance afterwards. */
+let openingsBuildBusy = false;
+function closingsFromRows(rows, curKey) {
+  const net = {}; let first = '';
+  (rows || []).forEach(r => {
+    if (!r || !r.branch || !r.date) return;
+    const m = String(r.date).slice(0, 7); if (!/^\d{4}-\d{2}$/.test(m)) return;
+    (net[m] = net[m] || {});
+    net[m][r.branch] = (net[m][r.branch] || 0) + (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0));
+    if (!first || m < first) first = m;
+  });
+  const out = {}, cum = {};
+  for (let m = first; m && m <= curKey; m = nextMonthKey(m)) {
+    Object.keys(net[m] || {}).forEach(b => { cum[b] = (cum[b] || 0) + net[m][b]; });
+    out[m] = Object.assign({}, cum);
   }
-  const rows = Array.isArray(data) ? data : ((data && data.value) || []);
-  const from = key + '-01';
-  let n = 0;
-  rows.forEach(r => {
-    if (r && r.branch === code && r.date && String(r.date).slice(0, 10) < from) {
-      n += r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0);
-    }
-  });
-  return n;
+  return { first: first, months: out };
 }
-let openingsFillBusy = false;
-async function ensureOpenings(key, seq) {
-  if (!key || !monthViewOn() || openingsFillBusy || !activeUser) return;
-  const codes = (ALLOWED_BRANCHES || []).filter(c => c && c !== 'ALL');
-  if (codes.length < 2) return;                         // one branch: the flow already scopes to it
-  const ex = OPENINGS_EXTRA[key];
-  const fresh = ex && (Date.now() - ex.at < OPENINGS_EXTRA_TTL_MS);
-  /* A non-zero opening from the flow is trusted; a missing or 0 one is verified once per 30 min. */
-  const missing = codes.filter(c => {
-    if (ex && ex.map[c] !== undefined) return !fresh;
-    return OPENINGS[c] === undefined || OPENINGS[c] === 0;
-  });
-  if (!missing.length) return;
-  openingsFillBusy = true;
+async function buildOpeningsFromAll() {
+  if (openingsBuildBusy || !activeUser) return;
+  openingsBuildBusy = true;
+  showToast('Building opening balances from all records\u2026 please wait', 'ok');
   try {
-    const got = {};
-    for (let i = 0; i < missing.length; i += 3) {
-      await Promise.all(missing.slice(i, i + 3).map(async code => {
-        try {
-          const res = await apiRequest(API_ENDPOINTS.GET_RECORDS, {
-            method: 'POST',
-            body: JSON.stringify({ role: 'branch', branch: code, branches: code, summary: false, since: '', month: key })
-          }, 0);
-          got[code] = openingFromResponse(await res.json(), key, code);
-        } catch (e) { console.warn('[Opening] could not load opening for', code, e); }
-      }));
-      if (seq !== fetchSeq || selectedMonth !== key) return;
-    }
-    if (!Object.keys(got).length) return;
-    const map = Object.assign({}, ex ? ex.map : {}, got);
-    OPENINGS_EXTRA[key] = { at: Date.now(), map: map };
-    Object.keys(got).forEach(c => { OPENINGS[c] = got[c]; });
-    try { IDBKV.setItem(OPENINGS_KEY + ':' + key, JSON.stringify({ map: OPENINGS, ok: true })); } catch (e) {}
-    renderApp();
-  } finally { openingsFillBusy = false; }
+    const res = await apiRequest(API_ENDPOINTS.GET_RECORDS, { method: 'POST', body: JSON.stringify({
+      role: activeUser.role || '', branch: activeUser.branch || '',
+      branches: Array.isArray(ALLOWED_BRANCHES) ? ALLOWED_BRANCHES.join(',') : '', summary: false, since: '', month: '' }) }, 1);
+    const data = await res.json();
+    const rows = Array.isArray(data) ? data : (data.value || []);
+    if (!rows.length) throw new Error('the server returned no records');
+    const built = closingsFromRows(rows, currentMonthKey());
+    Object.keys(built.months).forEach(m => {
+      try { IDBKV.setItem(CLOSINGS_KEY + ':' + m, JSON.stringify({ map: built.months[m], at: Date.now() })); } catch (e) {}
+    });
+    showToast('Opening balances ready (from ' + built.first + ').', 'success');
+  } catch (e) {
+    console.warn('[Opening] build failed', e);
+    showToast('Could not build opening balances: ' + ((e && e.message) || e), 'error');
+  } finally {
+    openingsBuildBusy = false;
+    fetchBackendData();       // reload this month; its opening now comes from the saved closing
+  }
 }
 
 function monthPickerHtml() {
@@ -2832,7 +2850,6 @@ async function fetchBackendData(forceFull) {
     } catch (e) {}
     lastSyncedAt = new Date();
     setSyncState('ok', 'Synced ' + lastSyncedAt.toLocaleTimeString());
-    ensureOpenings(reqKey, seq);
     loadBalances();
     flushPendingQueue(false);
     flushPendingDocuments(true);   // retry any file still held locally
@@ -3880,7 +3897,7 @@ function renderKPIHeader() {
     openingForBranches(scope));
   const mv = openingActive();
   const openCard = mv ? `<div class="kpi-card"><div class="kpi-title">${selectedWeek === 'ALL' ? 'Opening Balance' : 'Opening (before Wk' + selectedWeek + ')'}</div><div class="kpi-value mono">${openingsState === 'ok' ? formatINR(stats.opening) : (openingsState === 'loading' ? 'Loading…' : '⚠ n/a')}</div></div>` : '';
-  const warn = (mv && openingsState === 'missing') ? `<div class="stale-banner"><span>⚠</span><span>Opening balance could not be loaded — running balance and cash in-hand may be wrong. Check the Office Script step in the flow.</span></div>` : '';
+  const warn = (mv && openingsState === 'missing') ? `<div class="stale-banner"><span>⚠</span><span>Opening balance could not be loaded — running balance and cash in-hand may be wrong. Open an earlier month first, or press “Build from all records”.</span><button class="btn sm secondary" style="margin-left:auto;white-space:nowrap" onclick="buildOpeningsFromAll()">Build from all records</button></div>` : '';
   return `
     <div class="metrics-grid"${mv ? ' style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));"' : ''}>
       ${openCard}
