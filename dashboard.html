@@ -1926,44 +1926,75 @@ function saveClosings(key, opening, rows) {
   const out = {}; Object.keys(opening || {}).forEach(b => { out[b] = Number(opening[b]) || 0; });
   (rows || []).forEach(r => {
     if (!r || !r.branch || !r.date || String(r.date).slice(0, 7) !== key) return;
-    out[r.branch] = (out[r.branch] || 0) + (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0));
+    out[r.branch] = (out[r.branch] || 0) + rowNet(r);
   });
   try { IDBKV.setItem(CLOSINGS_KEY + ':' + key, JSON.stringify({ map: out, at: Date.now() })); } catch (e) {}
 }
 function readClosings(key) {
   try { const c = JSON.parse(IDBKV.getItem(CLOSINGS_KEY + ':' + key)); return (c && c.map) ? c.map : null; } catch (e) { return null; }
 }
-/* Opening from the sheet's own "Actual in Hand" (record.actualInHand = balance
-   right after that entry). For every branch the earliest-ENTERED record of the
-   month gives: opening = actualInHand - (in - out). */
+/* Read a row the way the ledger does: direction in any case, amounts with commas / the rupee sign. */
+function dirIn(r) { return String((r && r.direction) || '').trim().toLowerCase() === 'in'; }
+function amtNum(v) { const n = Number(String(v == null ? '' : v).replace(/[\u20b9,\s]/g, '')); return isFinite(n) ? n : 0; }
+function rowNet(r) { return dirIn(r) ? amtNum(r.receivedAmount) : -amtNum(r.expenseAmount); }
+
+/* Opening from the sheet's own "Actual in Hand" (record.actualInHand = cash right after that entry).
+   For one entry:  opening = actualInHand - net, where net = +in or -out.
+     first entry is an IN  of 5,000 with 6,984 in hand  ->  opening = 6,984 - 5,000 = 1,984   (In is subtracted)
+     first entry is an OUT of 200  with 6,784 in hand   ->  opening = 6,784 + 200  = 6,984   (Out is added back)
+   WHICH entry is the first one matters. The TxID (entry time) is not always the order the sheet used, so a month
+   whose first sheet entry is an IN can be mistaken for one starting with an OUT, which inflates the opening by the IN.
+   So each possible start is tried and kept only if ALL the month's entries then chain exactly
+   (opening + entry 1 = its in-hand, + entry 2 = its in-hand, ...). The start that chains is the real opening. */
 function openingsFromActualInHand(rows, key) {
-  const first = {};
+  const per = {};
   (rows || []).forEach(r => {
     if (!r || !r.branch || !r.date || String(r.date).slice(0, 7) !== key) return;
     const raw = r.actualInHand; if (raw === undefined || raw === null || String(raw).trim() === '') return;
-    const bal = Number(String(raw).replace(/,/g, '')); if (!isFinite(bal)) return;
-    const f = first[r.branch];
-    if (!f || txNum(r.id) < txNum(f.id)) first[r.branch] = { id: r.id, bal: bal, net: (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0)) };
+    const bal = amtNum(raw);
+    (per[r.branch] = per[r.branch] || []).push({ tx: txNum(r.id), bal: Math.round(bal * 100), net: Math.round(rowNet(r) * 100) });
   });
-  const map = {}; Object.keys(first).forEach(b => { map[b] = Math.round((first[b].bal - first[b].net) * 100) / 100; });
-  return map;
+  const chain = {}, loose = {};
+  const chained = (list, start) => {            // how many entries line up one after another from this opening
+    const left = list.slice(); let cur = start, n = 0;
+    for (;;) {
+      let pick = -1;
+      for (let i = 0; i < left.length; i++) if (cur + left[i].net === left[i].bal && (pick < 0 || left[i].tx < left[pick].tx)) pick = i;
+      if (pick < 0) break;
+      cur = left[pick].bal; left.splice(pick, 1); n++;
+    }
+    return n;
+  };
+  Object.keys(per).forEach(b => {
+    const list = per[b].sort((x, y) => x.tx - y.tx);
+    loose[b] = (list[0].bal - list[0].net) / 100;                     // earliest TxID only (old behaviour)
+    let best = null; const tried = {};
+    list.forEach(c => {
+      const o = c.bal - c.net; if (tried[o]) return; tried[o] = 1;
+      const n = chained(list, o);
+      if (!best || n > best.n) best = { o: o, n: n };                  // earlier TxID wins a tie
+    });
+    if (best && best.n === list.length) chain[b] = best.o / 100;      // every entry lines up: this is the real opening
+  });
+  return { chain: chain, loose: loose };
 }
 /* Opening per branch, best source first:
-   1 earlier rows that came along   2 the sheet's Actual in Hand
-   3 previous month's closing saved in this browser */
+   1 earlier rows that came along      2 the sheet's Actual in Hand, when every entry of the month lines up
+   3 previous month's closing saved in this browser      4 the sheet's Actual in Hand from the earliest TxID alone */
 function applyOpenings(data, key, rows) {
   if (!key) { OPENINGS = {}; openingsState = 'ok'; return; }
   const map = {}; const from = key + '-01';
   const prior = {};
   (rows || []).forEach(r => {
     if (r && r.branch && r.date && String(r.date).slice(0, 10) < from)
-      prior[r.branch] = (prior[r.branch] || 0) + (r.direction === 'in' ? Number(r.receivedAmount || 0) : -Number(r.expenseAmount || 0));
+      prior[r.branch] = (prior[r.branch] || 0) + rowNet(r);
   });
   Object.keys(prior).forEach(b => { if (map[b] === undefined) map[b] = prior[b]; });
   const aih = openingsFromActualInHand(rows, key);
-  Object.keys(aih).forEach(b => { if (map[b] === undefined) map[b] = aih[b]; });
+  Object.keys(aih.chain).forEach(b => { if (map[b] === undefined) map[b] = aih.chain[b]; });
   const prev = readClosings(prevMonthKey(key));
   if (prev) Object.keys(prev).forEach(b => { if (map[b] === undefined) map[b] = prev[b]; });
+  Object.keys(aih.loose).forEach(b => { if (map[b] === undefined) map[b] = aih.loose[b]; });
   const ok = Object.keys(map).length > 0;
   OPENINGS = map; openingsState = ok ? 'ok' : 'missing';
   try { IDBKV.setItem(OPENINGS_KEY + ':' + key, JSON.stringify({ map: map, ok: ok })); } catch (e) {}
