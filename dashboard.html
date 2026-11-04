@@ -1893,7 +1893,72 @@ function openingActive() { return monthViewOn() && currentView === 'ledger'; }
    (TX + time of entry), so a back-dated entry sits on its own date and a
    same-day entry made earlier comes first. */
 function txNum(id) { const n = parseInt(String(id || '').replace(/[^0-9]/g, ''), 10); return isNaN(n) ? 0 : n; }
-function cmpEntryOrder(a, b) { return String(a.date || '').localeCompare(String(b.date || '')) || (txNum(a.id) - txNum(b.id)); }
+/* --- ENTRY ORDER = the order the sheet posted them (its TimeStamp) -------------
+   1. record TimeStamp (if the flow returns it)
+   2. else the chain of the sheet's own "Actual in Hand" (each row's balance
+      follows the previous row's) - reproduces the sheet's order exactly
+   3. else the timestamp inside the id ("TX" + ms), then the date. */
+const TS_KEYS = ['timestamp', 'entrytimestamp', 'entrydatetime', 'entrytime', 'createdat', 'createdon', 'savedon'];
+function parseStamp(v) {
+  if (v === undefined || v === null || v === '') return 0;
+  if (typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v).trim())) {
+    const n = Number(v);
+    if (n > 1e11) return n;                                   // epoch ms
+    if (n > 30000 && n < 90000) {                             // Excel serial (local time)
+      const d = new Date(Math.round((n - 25569) * 86400000));
+      return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime();
+    }
+    return 0;
+  }
+  const t = String(v).trim();
+  const m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?$/i.exec(t);
+  if (m) {
+    let h = Number(m[4] || 0); const ap = (m[7] || '').toUpperCase();
+    if (ap === 'PM' && h < 12) h += 12; if (ap === 'AM' && h === 12) h = 0;
+    return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), h, Number(m[5] || 0), Number(m[6] || 0)).getTime();
+  }
+  const d = Date.parse(t); return isNaN(d) ? 0 : d;
+}
+function entryTsOf(e) {
+  if (!e) return 0;
+  if (e._ts !== undefined) return e._ts;
+  const k = Object.keys(e).find(x => TS_KEYS.indexOf(String(x).toLowerCase().replace(/[^a-z0-9]/g, '')) !== -1);
+  e._ts = k ? parseStamp(e[k]) : 0;
+  return e._ts;
+}
+function stampOf(e) { const t = entryTsOf(e); if (t > 0) return t; const n = txNum(e && e.id); return n >= 1e12 ? n : 0; }
+function cmpEntryOrder(a, b) {
+  return (stampOf(a) - stampOf(b)) || String(a.date || '').localeCompare(String(b.date || '')) || (txNum(a.id) - txNum(b.id));
+}
+function aihOf(e) { const raw = e && e.actualInHand; if (raw === undefined || raw === null || String(raw).trim() === '') return NaN; return amtNum(raw); }
+function netOf(e) { return rowNet(e); }
+const r2c = x => Math.round(x * 100) / 100;
+/* Orders ONE branch's records by following the sheet's Actual-in-Hand chain; null if it does not link cleanly. */
+function chainOrder(recs) {
+  const n = recs.length; if (n < 2) return recs.slice();
+  const byAih = new Map(), byPrev = new Map();
+  for (const r of recs) {
+    const a = aihOf(r); if (!isFinite(a)) return null;
+    const ka = r2c(a), kp = r2c(a - netOf(r));
+    if (byAih.has(ka) || byPrev.has(kp)) return null;
+    byAih.set(ka, r); byPrev.set(kp, r);
+  }
+  let start = null;
+  for (const r of recs) { if (!byAih.has(r2c(aihOf(r) - netOf(r)))) { if (start) return null; start = r; } }
+  if (!start) return null;
+  const out = [start], seen = new Set([start]); let cur = start;
+  while (out.length < n) { const nx = byPrev.get(r2c(aihOf(cur))); if (!nx || seen.has(nx)) return null; seen.add(nx); out.push(nx); cur = nx; }
+  return out;
+}
+/* Entry order for ONE branch's records. */
+function orderEntries(recs) {
+  const a = (recs || []).slice();
+  if (a.length > 1 && a.every(r => entryTsOf(r) > 0)) return a.sort((x, y) => (entryTsOf(x) - entryTsOf(y)) || (txNum(x.id) - txNum(y.id)));
+  return chainOrder(a) || a.sort(cmpEntryOrder);
+}
+function entryTimeLabel(e) {
+  const t = entryTsOf(e); return t > 0 ? new Date(t).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : '';
+}
 function openingFor(branch) { return openingActive() ? (Number(OPENINGS[branch]) || 0) + weekPriorNet(branch) : 0; }
 function openingForBranches(codes) { return (codes || []).reduce((t, b) => t + openingFor(b), 0); }
 function openingForDataset(ds) {
@@ -4002,7 +4067,7 @@ function renderBranchLedgerView(branchCode) {
             <p style="color:var(--text-secondary); font-size:13px;">${escapeHtml(branchCode)} is not part of your assigned branches.</p>`;
   }
   const bObj = BRANCH_CONFIG.find(x => x.code === branchCode) || { name: branchCode };
-  const items = getVisibleEntries().filter(e => e.branch === branchCode).sort(cmpEntryOrder);
+  const items = orderEntries(getVisibleEntries().filter(e => e.branch === branchCode));   // sheet's posting order
   let running = openingFor(branchCode);   // carried forward from the previous month
   const withBalance = items.map(item => { running += item.direction === 'in' ? Number(item.receivedAmount||0) : -Number(item.expenseAmount||0); return { ...item, runningBalance: running }; });
   const processedRows = sortRows(withBalance);
@@ -4061,7 +4126,7 @@ function renderBranchLedgerView(branchCode) {
             <tr><td colspan="12" style="text-align:center; padding: 36px; color: var(--text-muted);">No records found for this period.</td></tr>
           ` : pageRows.map(row => `
             <tr>
-              <td class="mono nw">${escapeHtml(row.date)}${(row.direction === 'out' && expDateOf(row)) ? '<br><span style="font-size:11px;color:var(--text-secondary);" title="Expense Date">Exp: ' + escapeHtml(formatDateDMY(expDateOf(row))) + '</span>' : ''}${pendingIds.has(row.id) ? '<br><span class="badge pending">Pending sync</span>' : ''}</td>
+              <td class="mono nw">${escapeHtml(row.date)}${entryTimeLabel(row) ? ' <span style="font-size:10px;color:var(--text-secondary);">' + entryTimeLabel(row) + '</span>' : ''}${(expDateOf(row) || (row.direction === 'in' && row.date)) ? '<br><span style="font-size:11px;color:var(--text-secondary);" title="' + (row.direction === 'out' ? 'Expense Date' : 'Credit Date') + '">' + (row.direction === 'out' ? 'Exp: ' : 'Date: ') + escapeHtml(formatDateDMY(expDateOf(row) || row.date)) + '</span>' : ''}${pendingIds.has(row.id) ? '<br><span class="badge pending">Pending sync</span>' : ''}</td>
               <td>${escapeHtml(row.division) || '—'}</td>
               <td><span class="badge ${row.direction}">${escapeHtml(row.expenseType) || '—'}</span></td>
               <td>${escapeHtml(row.category) || '—'}</td>
