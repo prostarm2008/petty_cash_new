@@ -312,7 +312,12 @@ tfoot td{font-weight:800;background:#eaf3f9;border-top:2px solid var(--blue);pos
 }
 /* ---------- Management View ---------- */
 .card>h3 .mgactions{display:flex;gap:6px}
+/* Management View has its own branch pickers in each section, so the branch rail and zone menu are hidden there */
+body.mg-mode .rail,body.mg-mode #zoneDD{display:none !important}
+body.mg-mode .grid{grid-template-columns:minmax(0,1fr)}
 .mgh3ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mgh3ctl select.mgbrsel{max-width:200px;padding-left:22px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%230b3f7a' stroke-width='2.2'%3E%3Cpath d='M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6'/%3E%3C/svg%3E") no-repeat 6px 50%}
+.mgh3ctl select.mgbrsel.on{background-color:#fff6d6;border-color:#f2c94c}
 .mgh3ctl select{font:inherit;font-size:10.5px;font-weight:700;color:var(--navy);background:#fff;border:1px solid rgba(255,255,255,.8);border-radius:4px;padding:3px 6px;max-width:220px}
 tr.mgsubrow td{background:#fafcfd;font-size:10px;color:#3d5a70}
 tr.mgsubrow td.l:first-child{padding-left:18px}
@@ -337,7 +342,7 @@ td.mgtog:hover{background:#eef6fb}
 .mgseg button.on{background:linear-gradient(180deg,var(--blue-lt),var(--blue));color:#fff}
 .mgscope{margin-left:auto;font-size:10.5px;color:var(--muted);font-weight:600;text-align:right}
 .mgscope b{color:var(--navy)}
-.mgno{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#fff;color:var(--navy);
+.mgno{display:inline-block;text-align:center;line-height:18px;width:18px;height:18px;border-radius:50%;background:#fff;color:#0b3f7a;
   font-size:10.5px;font-weight:800;margin-right:7px;vertical-align:-1px}
 .mgrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
 .mgsub{font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
@@ -510,8 +515,8 @@ td.na{color:#a5b9c7}
         <div class="cxocards" id="mgCards"></div>
 
         <div class="card">
-          <h3><span><span class="mgno">1</span>Month-wise Branch-wise Credit Amount</span>
-            <span style="font-weight:500;font-size:10.5px;opacity:.9">cash received by each branch · cell shade = size</span></h3>
+          <h3><span title="Cash received by each branch · cell shade = size"><span class="mgno">1</span>Month-wise Branch-wise Credit Amount</span>
+            <span class="mgh3ctl"><select class="mgbrsel" id="mgBr1" aria-label="Branch"></select></span></h3>
           <div class="body">
             <div class="chartbox" id="mgCreditMonthChart"></div>
           </div>
@@ -521,6 +526,7 @@ td.na{color:#a5b9c7}
         <div class="card">
           <h3><span><span class="mgno">2</span>Month-wise Branch-wise Category-wise Spend Trend</span>
             <span class="mgh3ctl">
+              <select class="mgbrsel" id="mgBr2" aria-label="Branch"></select>
               <select id="mgSpCat" aria-label="Spend category"></select>
               <span class="tabs" data-group="mgsp">
                 <button type="button" class="tab on" data-mgsp="branch">Branch only</button>
@@ -534,30 +540,17 @@ td.na{color:#a5b9c7}
         </div>
 
         <div class="card">
-          <h3><span><span class="mgno">3</span>Monthly Credit Increase / Decrease</span>
-            <span class="tabs" data-group="mgc">
-              <button type="button" class="tab on" data-mgc="focus">Report month vs previous</button>
-              <button type="button" class="tab" data-mgc="matrix">Month-on-month matrix</button>
-            </span></h3>
-          <div class="body">
-            <div class="mglegend" id="mgCreditLegend"></div>
-            <div class="chartbox" id="mgCreditDiv"></div>
-          </div>
-          <div class="body" style="padding:0"><div class="tblwrap mgwrap"><table id="mgCreditChgTbl"></table></div></div>
-        </div>
-
-        <div class="card">
-          <h3><span><span class="mgno">4</span>Monthly Spend — Category-wise Increase / Decrease</span>
-            <span class="tabs" data-group="mgs">
-              <button type="button" class="tab on" data-mgs="type">By Exp Type</button>
-              <button type="button" class="tab" data-mgs="cat">By Exp Category</button>
+          <h3><span><span class="mgno">3</span>Monthly Spend — Category-wise Increase / Decrease</span>
+            <span class="mgh3ctl">
+              <select class="mgbrsel" id="mgBr4" aria-label="Branch"></select>
+              <span class="tabs" data-group="mgs">
+                <button type="button" class="tab on" data-mgs="type">By Exp Type</button>
+                <button type="button" class="tab" data-mgs="cat">By Exp Category</button>
+              </span>
             </span></h3>
           <!-- expand / collapse bar sits just above the table -->
           <div class="body">
-            <div class="mgrow">
-              <div><div class="mgsub">Monthly spend by Exp Type</div><div class="chartbox" id="mgSpendStack"></div></div>
-              <div><div class="mgsub" id="mgSpendDivTitle">Change vs previous month</div><div class="chartbox" id="mgSpendDiv"></div></div>
-            </div>
+            <div class="mgsub">Monthly spend by Exp Type</div><div class="chartbox" id="mgSpendStack"></div>
           </div>
           <div class="mgexbar" id="mgExpandBar">
             <span>Exp Types — click ▸ to show sub-types</span>
@@ -1111,7 +1104,8 @@ const state = {
   sort:{col:'total',dir:-1}, catSort:{col:'total',dir:-1}, cSort:{col:'total',dir:-1},
   xSort:{col:'total',dir:-1}
 };
-const activeBranch = b => state.branches.has(b.i) && state.zones.has(b.zi);
+/* on the Management View the branch rail is hidden, so it filters nothing there (each section has its own branch pick) */
+const activeBranch = b => state.tab==='mgmt' || (state.branches.has(b.i) && state.zones.has(b.zi));
 /* Week of the month: Wk1 = 1-7, Wk2 = 8-14, Wk3 = 15-21, Wk4 = 22-28, Wk5 = 29-end (every month) */
 const weekOfYmd = d => { const n = parseInt(String(d).slice(8,10),10); return n<=7?1 : n<=14?2 : n<=21?3 : n<=28?4 : 5; };
 const weekOk = d => state.week==='ALL' || weekOfYmd(d)===Number(state.week);
@@ -1784,7 +1778,7 @@ const MG_LOADED = new Set();
 ROWS.forEach(r=>MG_LOADED.add(MONTH_KEYS[r[1]])); CREDITS.forEach(c=>MG_LOADED.add(c[1].slice(0,7)));
 
 state.mg = { focus: MG_AXIS.length ? MG_AXIS[MG_AXIS.length-1] : CUR_MK, span: 6, basis: 'lfl',
-             cview: 'focus', sview: 'type',
+             sview: 'type', br1:'all', br2:'all', br4:'all',
              crSort:{col:'total',dir:-1}, chSort:{col:'chg',dir:-1}, mxSort:{col:'code',dir:1}, spSort:{col:'chg',dir:-1},
              spCat:'all', spSplit:false, spOpen:new Set(), sbSort:{col:'total',dir:-1} };
 
@@ -1805,16 +1799,28 @@ const mgCount = (map,key,mk) => (map[key] && map[key][mk]) ? map[key][mk].n : 0;
 /* comparisons involving the running month can be cut to the same days */
 const mgCap = mk => (mk===CUR_MK && state.mg.basis==='lfl') ? CUR_DAY : 0;
 
-function mgAggregate(){
+/* branch picker value: 'all' | 'z:<zoneIdx>' | 'b:<branchIdx>' */
+function mgBranchPred(v){
+  if(!v || v==='all') return ()=>true;
+  const n=+v.slice(2);
+  return v[0]==='z' ? (b=>b.zi===n) : (b=>b.i===n);
+}
+function mgBranchLabel(v){
+  if(!v || v==='all') return 'All branches';
+  const n=+v.slice(2);
+  return v[0]==='z' ? 'Zone '+(ZONES[n]?ZONES[n].name:'') : (BRANCHES[n]?BRANCHES[n].code:'');
+}
+function mgAggregate(pred){
+  pred = pred || (()=>true);
   const A = { crB:{}, cr:{}, spB:{}, spT:{}, spC:{}, sp:{}, spBT:{}, spBC:{} };
   CREDITS.forEach(([bi, ds, amt])=>{
-    const b=BRANCHES[bi]; if(!b || !activeBranch(b)) return;
+    const b=BRANCHES[bi]; if(!b || !pred(b)) return;
     const mk=ds.slice(0,7), day=+ds.slice(8,10);
     mgAdd(A.crB, bi, mk, day, amt); mgAdd(A.cr, 'all', mk, day, amt);
   });
   for(let k=0;k<ROWS.length;k++){
     const r=ROWS[k], b=BRANCHES[r[0]];
-    if(!activeBranch(b) || !state.segs.has(r[3])) continue;
+    if(!pred(b) || !state.segs.has(r[3])) continue;
     const ti=CATS[r[2]].ti; if(!state.types.has(ti)) continue;
     const ds=DATES[r[6]]; const mk=MONTH_KEYS[r[1]]; if(!mk) continue;
     const day=ds?+String(ds).slice(8,10):1, amt=r[5];
@@ -1847,44 +1853,53 @@ const mgWinLabel = (mk, cap) => mkLabel(mk) + (cap ? ` (1–${cap})` : (mk===CUR
 
 /* ---- the report model: one place that both the screen and the Excel export read ---- */
 function mgModel(){
+  /* A = every branch in scope (headline cards, observations); A1/A2/A4 = each section's own branch pick */
   const A = mgAggregate();
+  const p1=mgBranchPred(state.mg.br1), p2=mgBranchPred(state.mg.br2), p4=mgBranchPred(state.mg.br4);
+  const A1 = state.mg.br1==='all' ? A : mgAggregate(p1);
+  const A2 = state.mg.br2==='all' ? A : mgAggregate(p2);
+  const A4 = state.mg.br4==='all' ? A : mgAggregate(p4);
   const axis = MG_AXIS;
   const fi = Math.max(0, axis.indexOf(state.mg.focus));
   const focus = axis[fi] || CUR_MK, prev = mkPrev(focus), cap = mgCap(focus);
   const win = state.mg.span ? axis.slice(Math.max(0, fi-state.mg.span+1), fi+1) : axis.slice(0, fi+1);
-  const rows = BRANCHES.filter(activeBranch);
+  const rows = BRANCHES;
   const complete = win.filter(mk=>mk!==CUR_MK && MG_LOADED.has(mk));
 
   /* 1. credit by branch x month */
-  const crRows = rows.map(b=>{
+  const crRows = rows.filter(p1).map(b=>{
     const vals={}; let total=0;
-    win.forEach(mk=>{ const v=mgVal(A.crB,b.i,mk,0); vals[mk]=v; total+=v; });
-    const spend = win.reduce((s,mk)=>s+mgVal(A.spB,b.i,mk,0),0);
+    win.forEach(mk=>{ const v=mgVal(A1.crB,b.i,mk,0); vals[mk]=v; total+=v; });
+    const spend = win.reduce((s,mk)=>s+mgVal(A1.spB,b.i,mk,0),0);
     const avgBase = complete.length ? complete : win.filter(mk=>MG_LOADED.has(mk));
     const avg = avgBase.length ? avgBase.reduce((s,mk)=>s+vals[mk],0)/avgBase.length : 0;
     return { b, vals, total, avg, spend };
   }).filter(r=>r.total>0 || r.spend>0);
-  const crMonth={}; win.forEach(mk=>crMonth[mk]=mgVal(A.cr,'all',mk,0));
+  const crMonth={}; win.forEach(mk=>crMonth[mk]=mgVal(A1.cr,'all',mk,0));
   const crGrand = win.reduce((s,mk)=>s+crMonth[mk],0);
-  const crMonthChg={}; win.forEach(mk=>crMonthChg[mk]=mgChange(A.cr,'all',mk));
+  const crMonthChg={}; win.forEach(mk=>crMonthChg[mk]=mgChange(A1.cr,'all',mk));
 
-  /* 2. credit change, report month vs previous + month-on-month matrix */
-  const chRows = crRows.map(r=>({ b:r.b, ch:mgChange(A.crB,r.b.i,focus), cells:Object.fromEntries(win.map(mk=>[mk,mgChange(A.crB,r.b.i,mk)])) }));
+  /* credit change per branch, report month vs previous — all branches, for the headline cards and observations */
+  const chRows = rows.filter(b=>win.some(mk=>mgVal(A.crB,b.i,mk,0)>0 || mgVal(A.spB,b.i,mk,0)>0))
+    .map(b=>({ b, ch:mgChange(A.crB,b.i,focus) }));
   const crTot = mgChange(A.cr,'all',focus);
+  const spTotAll = mgChange(A.sp,'all',focus);
 
-  /* 3. spend by exp type / category */
+  /* 3. spend by exp type / category (section 3 branch pick) */
   const types = TYPES.filter(t=>state.types.has(t.i));
-  const spMonth={}; win.forEach(mk=>spMonth[mk]=mgVal(A.sp,'all',mk,0));
-  const spMonthChg={}; win.forEach(mk=>spMonthChg[mk]=mgChange(A.sp,'all',mk));
-  const spTot = mgChange(A.sp,'all',focus);
+  const spMonth={}; win.forEach(mk=>spMonth[mk]=mgVal(A4.sp,'all',mk,0));
+  const spMonthChg={}; win.forEach(mk=>spMonthChg[mk]=mgChange(A4.sp,'all',mk));
+  const spTot = mgChange(A4.sp,'all',focus);
   const typeRows = types.map(t=>{
-    const vals={}; win.forEach(mk=>vals[mk]=mgVal(A.spT,t.i,mk,0));
-    return { t, vals, ch:mgChange(A.spT,t.i,focus), total:win.reduce((s,mk)=>s+vals[mk],0) };
+    const vals={}; win.forEach(mk=>vals[mk]=mgVal(A4.spT,t.i,mk,0));
+    return { t, vals, ch:mgChange(A4.spT,t.i,focus), total:win.reduce((s,mk)=>s+vals[mk],0) };
   }).filter(r=>r.total>0 || r.ch.prev>0);
-  const catRows = CATS.filter(c=>state.types.has(c.ti)).map(c=>{
-    const vals={}; win.forEach(mk=>vals[mk]=mgVal(A.spC,c.i,mk,0));
-    return { c, t:TYPES[c.ti], vals, ch:mgChange(A.spC,c.i,focus), total:win.reduce((s,mk)=>s+vals[mk],0) };
+  const catRowsOf = AA => CATS.filter(c=>state.types.has(c.ti)).map(c=>{
+    const vals={}; win.forEach(mk=>vals[mk]=mgVal(AA.spC,c.i,mk,0));
+    return { c, t:TYPES[c.ti], vals, ch:mgChange(AA.spC,c.i,focus), total:win.reduce((s,mk)=>s+vals[mk],0) };
   }).filter(r=>r.total>0 || r.ch.prev>0);
+  const catRows = catRowsOf(A4);
+  const obsCatRows = A4===A ? catRows : catRowsOf(A);
   /* 2. spend by branch x month for the chosen category, with an optional category split */
   let sel=state.mg.spCat;
   if(sel.startsWith('t:') && !types.some(t=>'t:'+t.i===sel)) sel='all';
@@ -1892,30 +1907,31 @@ function mgModel(){
   state.mg.spCat=sel;
   const selKind=sel[0], selIdx=+sel.slice(2);
   const selLabel = sel==='all' ? 'All exp types' : selKind==='t' ? TYPES[selIdx].label : CATS[selIdx].name;
-  const bVal = (bi,mk) => sel==='all' ? mgVal(A.spB,bi,mk,0) : mgVal(selKind==='t'?A.spBT:A.spBC, bi+'|'+selIdx, mk, 0);
-  const selTotKey = sel==='all' ? [A.sp,'all'] : selKind==='t' ? [A.spT,selIdx] : [A.spC,selIdx];
-  const subItems = sel==='all' ? types.map(t=>({key:t.i,label:t.label,color:t.color,map:A.spBT}))
-                 : selKind==='t' ? CATS.filter(c=>c.ti===selIdx).map(c=>({key:c.i,label:c.name,color:TYPES[c.ti].color,map:A.spBC})) : [];
+  const bVal = (bi,mk) => sel==='all' ? mgVal(A2.spB,bi,mk,0) : mgVal(selKind==='t'?A2.spBT:A2.spBC, bi+'|'+selIdx, mk, 0);
+  const selTotKey = sel==='all' ? [A2.sp,'all'] : selKind==='t' ? [A2.spT,selIdx] : [A2.spC,selIdx];
+  const subItems = sel==='all' ? types.map(t=>({key:t.i,label:t.label,color:t.color,map:A2.spBT}))
+                 : selKind==='t' ? CATS.filter(c=>c.ti===selIdx).map(c=>({key:c.i,label:c.name,color:TYPES[c.ti].color,map:A2.spBC})) : [];
   const avgOf = vals => { const base = complete.length ? complete : win.filter(mk=>MG_LOADED.has(mk));
     return base.length ? base.reduce((s,mk)=>s+(vals[mk]||0),0)/base.length : 0; };
-  const sbRows = rows.map(b=>{
+  const sbRows = rows.filter(p2).map(b=>{
     const vals={}; win.forEach(mk=>vals[mk]=bVal(b.i,mk));
     const total=win.reduce((s,mk)=>s+vals[mk],0);
     const subs = subItems.map(it=>{ const v={}; win.forEach(mk=>v[mk]=mgVal(it.map,b.i+'|'+it.key,mk,0));
       return { label:it.label, color:it.color, vals:v, total:win.reduce((s,mk)=>s+v[mk],0), avg:avgOf(v) }; })
       .filter(x=>x.total>0).sort((x,y)=>y.total-x.total);
-    return { b, vals, total, avg:avgOf(vals), subs, ch:mgChange(selKind==='t'?A.spBT:selKind==='c'?A.spBC:A.spB, sel==='all'?b.i:b.i+'|'+selIdx, focus) };
+    return { b, vals, total, avg:avgOf(vals), subs, ch:mgChange(selKind==='t'?A2.spBT:selKind==='c'?A2.spBC:A2.spB, sel==='all'?b.i:b.i+'|'+selIdx, focus) };
   }).filter(r=>r.total>0);
   const sbMonth={}; win.forEach(mk=>sbMonth[mk]=mgVal(selTotKey[0],selTotKey[1],mk,0));
   const sbGrand=win.reduce((s,mk)=>s+sbMonth[mk],0);
   const sbMonthChg={}; win.forEach(mk=>sbMonthChg[mk]=mgChange(selTotKey[0],selTotKey[1],mk));
 
-  const typeVals={}; types.forEach(t=>{ typeVals[t.i]={}; win.forEach(mk=>typeVals[t.i][mk]=mgVal(A.spT,t.i,mk,0)); });
+  const typeVals={}; types.forEach(t=>{ typeVals[t.i]={}; win.forEach(mk=>typeVals[t.i][mk]=mgVal(A4.spT,t.i,mk,0)); });
 
   /* branch spend in the report month, for the funding checks */
   const brFocus = rows.map(b=>({ b, credit:mgVal(A.crB,b.i,focus,0), spend:mgVal(A.spB,b.i,focus,0) }));
 
-  return { A, axis, focus, prev, cap, win, rows, crRows, crMonth, crGrand, crMonthChg, chRows, crTot,
+  return { A, A1, A2, A4, axis, focus, prev, cap, win, rows, crRows, crMonth, crGrand, crMonthChg, chRows, crTot, spTotAll, obsCatRows,
+           br1Label:mgBranchLabel(state.mg.br1), br2Label:mgBranchLabel(state.mg.br2), br4Label:mgBranchLabel(state.mg.br4),
            types, typeRows, catRows, typeVals, spMonth, spMonthChg, spTot, brFocus,
            sbRows, sbMonth, sbGrand, sbMonthChg, sbSel:sel, sbLabel:selLabel,
            curLabel: mgWinLabel(focus, cap), prevLabel: mgWinLabel(prev, cap),
@@ -1928,7 +1944,7 @@ function mgObservations(M){
   if(!M.prevLoaded){
     out.push({k:'i', t:`${mkLabel(M.prev)} is not loaded in this browser, so month-on-month change for ${mkLabel(M.focus)} cannot be computed. Open that month in the Ledger once to include it.`});
   }
-  const ct=M.crTot, st=M.spTot;
+  const ct=M.crTot, st=M.spTotAll;
   if(ct.st!=='na') out.push({k:mgArrow(ct.st), c:mgCls(ct.st,'c'),
     t:`Total credit to branches ${ct.st==='flat'||ct.st==='nil'?'was unchanged':(ct.d>0?'rose':'fell')} ${ct.st==='flat'||ct.st==='nil'?'':'by '+inr(Math.abs(ct.d))+(ct.pct!==null?' ('+pctTxt(ct.pct)+')':'')} — ${inr(ct.cur)} against ${inr(ct.prev)} (${cmp}).`});
   if(st.st!=='na') out.push({k:mgArrow(st.st), c:mgCls(st.st,'s'),
@@ -1949,7 +1965,7 @@ function mgObservations(M){
   }
   const unfunded=M.brFocus.filter(x=>x.spend>0 && x.credit===0).sort((a,b)=>b.spend-a.spend);
   if(unfunded.length) out.push({k:'!', c:'cd', t:`${unfunded.length} branch${unfunded.length===1?'':'es'} spent in ${mkLabel(M.focus)} with no credit received: ${unfunded.slice(0,5).map(x=>`${x.b.code} (${inr(x.spend)})`).join(', ')}${unfunded.length>5?' …':''}.`});
-  const cr=M.catRows.filter(r=>r.ch.st!=='na');
+  const cr=M.obsCatRows.filter(r=>r.ch.st!=='na');
   const su=cr.filter(r=>r.ch.d>0).sort((a,b)=>b.ch.d-a.ch.d).slice(0,3);
   const sd=cr.filter(r=>r.ch.d<0).sort((a,b)=>a.ch.d-b.ch.d).slice(0,3);
   if(su.length) out.push({k:'▲', c:'su', t:`Spend categories that grew most: ${su.map(r=>`${r.c.name} ${sgnInr(r.ch.d)}${r.ch.pct!==null?' ('+pctTxt(r.ch.pct)+')':' (new)'}`).join(', ')}.`});
@@ -2033,6 +2049,17 @@ function mgSpark(vals){
   return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:inline-block;vertical-align:middle"><polyline points="${pts.join(' ')}"/><circle cx="${last[0]}" cy="${last[1]}" r="2"/></svg>`;
 }
 
+/* table min width = fixed columns + 78px per month column; wider than the card only for long month spans */
+const mgTableMin = cols => cols.reduce((sum,c)=>sum+(c.w?parseInt(c.w,10):78),0);
+/* branch picker: all, each zone, then branches grouped by zone */
+function mgBranchOptions(){
+  const used=ZONES.filter(z=>BRANCHES.some(b=>b.zi===z.i));
+  let h=`<option value="all">All branches (${BRANCHES.length})</option>`;
+  if(used.length>1) h+='<optgroup label="Zones">'+used.map(z=>`<option value="z:${z.i}">Zone · ${esc(z.name)} (${BRANCHES.filter(b=>b.zi===z.i).length})</option>`).join('')+'</optgroup>';
+  used.forEach(z=>{ h+=`<optgroup label="${esc(z.name)}">`+BRANCHES.filter(b=>b.zi===z.i).slice().sort((a,b)=>a.code.localeCompare(b.code))
+    .map(b=>`<option value="b:${b.i}">${esc(b.code)}</option>`).join('')+'</optgroup>'; });
+  return h;
+}
 /* ---- table cells ---- */
 const mgAmtTd = (v, mk, M, heat) => {
   if(!MG_LOADED.has(mk)) return `<td class="na ${mk===M.focus?'mgfocus':''}" title="Not loaded in this browser">n/a</td>`;
@@ -2061,12 +2088,18 @@ function renderMgmtTab(){
     basisEl.innerHTML = `<button type="button" data-b="lfl" class="${state.mg.basis==='lfl'?'on':''}" title="Compare 1–${CUR_DAY} of this month with 1–${CUR_DAY} of last month">Same days (1–${CUR_DAY})</button><button type="button" data-b="full" class="${state.mg.basis==='full'?'on':''}" title="Compare this month so far with the whole of last month">Full previous month</button>`;
     basisEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{state.mg.basis=b.dataset.b;render();});
   } else { basisEl.style.display='none'; basisEl.innerHTML=''; }
-  const zoneTxt = state.zones.size===ZONES.length ? 'all zones' : ZONES.filter(z=>state.zones.has(z.i)).map(z=>z.name).join(', ');
+  ['1','2','4'].forEach(n=>{
+    const el=document.getElementById('mgBr'+n), v=state.mg['br'+n];
+    el.innerHTML=mgBranchOptions();
+    el.value=v; if(el.value!==v){ state.mg['br'+n]='all'; el.value='all'; }
+    el.classList.toggle('on', el.value!=='all');
+    el.title = el.value==='all' ? 'Showing all branches — pick a zone or branch' : 'Showing '+mgBranchLabel(el.value);
+  });
   document.getElementById('mgScope').innerHTML =
-    `<b>${M.rows.length} branch${M.rows.length===1?'':'es'}</b> · ${esc(zoneTxt)} · comparing <b>${esc(M.curLabel)}</b> with <b>${esc(M.prevLabel)}</b><br>Prepared ${new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}${SESSION&&SESSION.name?' · '+esc(SESSION.name):''}`;
+    `<b>${M.rows.length} branch${M.rows.length===1?'':'es'}</b> in scope · comparing <b>${esc(M.curLabel)}</b> with <b>${esc(M.prevLabel)}</b><br>Prepared ${new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}${SESSION&&SESSION.name?' · '+esc(SESSION.name):''}`;
 
   /* headline cards */
-  const ct=M.crTot, st=M.spTot;
+  const ct=M.crTot, st=M.spTotAll;
   const dLine = (c,kind) => c.st==='na' ? `${esc(mkLabel(c.pk))} not loaded` :
     `<span class="chg ${mgCls(c.st,kind)}">${mgArrow(c.st)} ${inr(Math.abs(c.d))}${c.pct!==null?' ('+pctTxt(c.pct)+')':c.st==='new'?' (new)':''}</span> vs ${esc(mgWinLabel(c.pk,c.cap))}`;
   const crF=mgVal(M.A.cr,'all',M.focus,0), spF=mgVal(M.A.sp,'all',M.focus,0), net=crF-spF;
@@ -2090,9 +2123,9 @@ function renderMgmtTab(){
     [{label:'Credit', color:'#00a596', vals:M.crMonth}], M.crMonth, M.crMonthChg, 'c');
   const heat=Math.max(1,...M.crRows.flatMap(r=>M.win.map(mk=>r.vals[mk]||0)));
   {
-    const cols=[{k:'code',l:'Branch',t:'l',w:'130px'},{k:'zone',l:'Zone',t:'l',w:'78px'}]
+    const cols=[{k:'code',l:'Branch',t:'l',w:'120px'},{k:'zone',l:'Zone',t:'l',w:'76px'}]
       .concat(M.win.map(mk=>({k:'m'+mk,l:mkLabel(mk)+(mk===CUR_MK?' MTD':''),t:mk===M.focus?'mgfocus':''})))
-      .concat([{k:'total',l:'Total'},{k:'avg',l:'Avg / month'},{k:'share',l:'Share'},{k:'trend',l:'Trend',w:'92px'}]);
+      .concat([{k:'total',l:'Total',w:'92px'},{k:'avg',l:'Avg / month',w:'88px'},{k:'share',l:'Share',w:'60px'},{k:'trend',l:'Trend',w:'92px'}]);
     const s=state.mg.crSort;
     const data=M.crRows.slice().sort((x,y)=>{
       if(s.col==='code') return mgCmp(s.dir,x.b.code,y.b.code);
@@ -2102,7 +2135,7 @@ function renderMgmtTab(){
       return mgCmp(s.dir,x.total,y.total);
     });
     const tbl=document.getElementById('mgCreditTbl');
-    tbl.style.minWidth=(330+M.win.length*84+250)+'px';
+    tbl.style.minWidth=mgTableMin(cols)+'px';
     drawTable('mgCreditTbl',cols,
       data.map(r=>[`<td class="l" title="${esc(r.b.code)}">${esc(r.b.code)}</td>`,`<td class="l">${esc(r.b.zone)}</td>`]
         .concat(M.win.map(mk=>mgAmtTd(r.vals[mk]||0,mk,M,heat)))
@@ -2129,9 +2162,9 @@ function renderMgmtTab(){
     const sheat=Math.max(1,...M.sbRows.flatMap(r=>M.win.map(mk=>r.vals[mk]||0)));
     const cell=(v,mk,h,sub)=>{ if(!MG_LOADED.has(mk)) return `<td class="na ${mk===M.focus?'mgfocus':''}" title="Not loaded in this browser">n/a</td>`;
       return `<td class="${mk===M.focus?'mgfocus':''}" style="${v>0?`background:rgba(192,86,122,${((sub?0.03:0.05)+(sub?0.2:0.32)*v/h).toFixed(3)})`:''}" title="${mkLabel(mk)}: ${inr(v)}">${v?inr(v):'–'}</td>`; };
-    const cols=[{k:'code',l:split?'Branch / Category':'Branch',t:'l',w:split?'190px':'130px'},{k:'zone',l:'Zone',t:'l',w:'78px'}]
+    const cols=[{k:'code',l:split?'Branch / Category':'Branch',t:'l',w:split?'170px':'120px'},{k:'zone',l:'Zone',t:'l',w:'76px'}]
       .concat(M.win.map(mk=>({k:'m'+mk,l:mkLabel(mk)+(mk===CUR_MK?' MTD':''),t:mk===M.focus?'mgfocus':''})))
-      .concat([{k:'total',l:'Total'},{k:'avg',l:'Avg / month'},{k:'share',l:'Share'},{k:'chg',l:'Chg vs prev'},{k:'trend',l:'Trend',w:'92px'}]);
+      .concat([{k:'total',l:'Total',w:'92px'},{k:'avg',l:'Avg / month',w:'88px'},{k:'share',l:'Share',w:'70px'},{k:'chg',l:'Chg vs prev',w:'96px'},{k:'trend',l:'Trend',w:'92px'}]);
     const s=state.mg.sbSort;
     const data=M.sbRows.slice().sort((x,y)=>{
       if(s.col==='code') return mgCmp(s.dir,x.b.code,y.b.code);
@@ -2142,7 +2175,7 @@ function renderMgmtTab(){
       return mgCmp(s.dir,x.total,y.total);
     });
     const tbl=document.getElementById('mgSpendBrTbl');
-    tbl.style.minWidth=((split?390:330)+M.win.length*84+340)+'px';
+    tbl.style.minWidth=mgTableMin(cols)+'px';
     const body=[];
     data.forEach(r=>{
       body.push([`<td class="l" title="${esc(r.b.code)}"><b>${esc(r.b.code)}</b></td>`,`<td class="l">${esc(r.b.zone)}</td>`]
@@ -2169,74 +2202,17 @@ function renderMgmtTab(){
     tabsEl.style.display = M.sbSel[0]==='c' ? 'none' : '';
   }
 
-  /* ---------- 3. credit increase / decrease ---------- */
-  document.getElementById('mgCreditLegend').innerHTML =
-    `<span><i style="background:#2f80d2"></i>Credit increased</span><span><i style="background:#e39b45"></i>Credit decreased</span>
-     <span style="margin-left:auto;color:var(--navy)">${esc(M.curLabel)} vs ${esc(M.prevLabel)}</span>`;
-  mgDiverge(document.getElementById('mgCreditDiv'),
-    M.chRows.filter(r=>r.ch.st!=='na' && r.ch.d!==0).sort((a,b)=>b.ch.d-a.ch.d)
-      .map(r=>({label:r.b.code, d:r.ch.d, pct:r.ch.pct, st:r.ch.st,
-                tip:`${r.b.code}: ${inr(r.ch.cur)} in ${M.curLabel} vs ${inr(r.ch.prev)} in ${M.prevLabel}`})),
-    'c', M.prevLoaded ? `No branch credit changed between ${M.prevLabel} and ${M.curLabel}.` : `${mkLabel(M.prev)} is not loaded — nothing to compare against.`);
-  if(state.mg.cview==='focus'){
-    const cols=[{k:'code',l:'Branch',t:'l',w:'140px'},{k:'zone',l:'Zone',t:'l',w:'84px'},
-      {k:'prev',l:M.prevLabel},{k:'cur',l:M.curLabel,t:'mgfocus'},{k:'chg',l:'Change ₹'},{k:'pct',l:'Change %'},{k:'st',l:'Status',w:'110px'}];
-    const s=state.mg.chSort;
-    const data=M.chRows.slice().sort((x,y)=>{
-      if(s.col==='code') return mgCmp(s.dir,x.b.code,y.b.code);
-      if(s.col==='zone') return mgCmp(s.dir,x.b.zone,y.b.zone);
-      if(s.col==='prev') return mgCmp(s.dir,x.ch.prev,y.ch.prev);
-      if(s.col==='cur') return mgCmp(s.dir,x.ch.cur,y.ch.cur);
-      if(s.col==='pct') return mgCmp(s.dir,x.ch.pct===null?(x.ch.st==='new'?1e9:-1e9):x.ch.pct, y.ch.pct===null?(y.ch.st==='new'?1e9:-1e9):y.ch.pct);
-      if(s.col==='st') return mgCmp(s.dir,MG_STATUS[x.ch.st],MG_STATUS[y.ch.st]);
-      return mgCmp(s.dir,x.ch.d,y.ch.d);
-    });
-    document.getElementById('mgCreditChgTbl').style.minWidth='760px';
-    drawTable('mgCreditChgTbl',cols,
-      data.map(r=>[`<td class="l">${esc(r.b.code)}</td>`,`<td class="l">${esc(r.b.zone)}</td>`,
-        `<td>${M.prevLoaded?inr(r.ch.prev):'n/a'}</td>`,`<td class="mgfocus">${inr(r.ch.cur)}</td>`,
-        mgChgTd(r.ch,'c'), mgPctTd(r.ch,'c'), mgPillTd(r.ch,'c')]),
-      [`<td class="l">Total (${data.length})</td>`,'<td></td>',`<td>${M.prevLoaded?inr(M.crTot.prev):'n/a'}</td>`,
-       `<td class="mgfocus">${inr(M.crTot.cur)}</td>`, mgChgTd(M.crTot,'c'), mgPctTd(M.crTot,'c'), mgPillTd(M.crTot,'c')],
-      s, k=>mgSorter('chSort',k,['code','zone','st']));
-  } else {
-    const mw=M.win.slice(1).length?M.win.slice(1):M.win;
-    const cols=[{k:'code',l:'Branch',t:'l',w:'140px'},{k:'zone',l:'Zone',t:'l',w:'84px'}]
-      .concat(mw.map(mk=>({k:'m'+mk,l:mkLabel(mk)+' vs '+mkLabel(mkPrev(mk)),t:mk===M.focus?'mgfocus':''})));
-    const s=state.mg.mxSort;
-    const data=M.chRows.slice().sort((x,y)=>{
-      if(s.col==='code') return mgCmp(s.dir,x.b.code,y.b.code);
-      if(s.col==='zone') return mgCmp(s.dir,x.b.zone,y.b.zone);
-      const mk=s.col.slice(1); return mgCmp(s.dir,x.cells[mk]?x.cells[mk].d:0,y.cells[mk]?y.cells[mk].d:0);
-    });
-    const cell=(c,mk)=> c.st==='na'?`<td class="na ${mk===M.focus?'mgfocus':''}">n/a</td>`
-      : `<td class="chg ${mgCls(c.st,'c')} ${mk===M.focus?'mgfocus':''}" title="${mgWinLabel(c.mk,c.cap)} ${inr(c.cur)} vs ${mgWinLabel(c.pk,c.cap)} ${inr(c.prev)}">${c.d?mgArrow(c.st)+' '+inr(Math.abs(c.d)):'–'}${c.pct!==null&&c.d?` <span style="font-weight:600;opacity:.8">${pctTxt(c.pct)}</span>`:c.st==='new'?' <span style="font-weight:600;opacity:.8">new</span>':''}</td>`;
-    document.getElementById('mgCreditChgTbl').style.minWidth=(230+mw.length*130)+'px';
-    drawTable('mgCreditChgTbl',cols,
-      data.map(r=>[`<td class="l">${esc(r.b.code)}</td>`,`<td class="l">${esc(r.b.zone)}</td>`].concat(mw.map(mk=>cell(r.cells[mk],mk)))),
-      [`<td class="l">Total</td>`,'<td></td>'].concat(mw.map(mk=>cell(M.crMonthChg[mk],mk))),
-      s, k=>mgSorter('mxSort',k,['code','zone']));
-  }
-
   /* ---------- 3. spend by type / category ---------- */
   mgColumns(document.getElementById('mgSpendStack'), M,
     M.types.map(t=>({label:t.label,color:t.color,vals:M.typeVals[t.i]})), M.spMonth, M.spMonthChg, 's');
   const byCat=state.mg.sview==='cat';
   const sRows=byCat?M.catRows:M.typeRows;
-  document.getElementById('mgSpendDivTitle').textContent=`Change by ${byCat?'Exp Category':'Exp Type'} · ${M.curLabel} vs ${M.prevLabel}`;
-  let dv=sRows.filter(r=>r.ch.st!=='na' && r.ch.d!==0).sort((a,b)=>Math.abs(b.ch.d)-Math.abs(a.ch.d));
-  const more=dv.length>14 ? dv.length-14 : 0; dv=dv.slice(0,14).sort((a,b)=>b.ch.d-a.ch.d);
-  mgDiverge(document.getElementById('mgSpendDiv'),
-    dv.map(r=>({label:byCat?r.c.name:r.t.label, d:r.ch.d, pct:r.ch.pct, st:r.ch.st,
-      tip:`${byCat?r.t.label+' › '+r.c.name:r.t.label}: ${inr(r.ch.cur)} vs ${inr(r.ch.prev)}`})),
-    's', M.prevLoaded?'No spend change between the two months.':`${mkLabel(M.prev)} is not loaded — nothing to compare against.`);
-  if(more) document.getElementById('mgSpendDiv').insertAdjacentHTML('beforeend',`<p class="note" style="text-align:left">Largest 14 movements shown · ${more} smaller movement${more===1?'':'s'} in the table below.</p>`);
   {
     const cols=(byCat?[{k:'type',l:'Exp Type',t:'l',w:'120px'},{k:'cat',l:'Exp Category',t:'l',w:'150px'}]:[{k:'type',l:'Exp Type',t:'l',w:'170px'}])
       .concat(M.win.map(mk=>({k:'m'+mk,l:mkLabel(mk)+(mk===CUR_MK?' MTD':''),t:mk===M.focus?'mgfocus':''})))
-      .concat([{k:'chg',l:'Change ₹'},{k:'pct',l:'Change %'},{k:'share',l:'Share'},{k:'st',l:'Status',w:'104px'}]);
+      .concat([{k:'chg',l:'Change ₹',w:'96px'},{k:'pct',l:'Change %',w:'76px'},{k:'share',l:'Share',w:'60px'},{k:'st',l:'Status',w:'108px'}]);
     const s=state.mg.spSort;
-    const fTot=mgVal(M.A.sp,'all',M.focus,0);
+    const fTot=mgVal(M.A4.sp,'all',M.focus,0);
     const nameOf=r=>(byCat||r.c&&r.sub)?r.c.name:r.t.label;
     const cmp=(x,y)=>{
       if(s.col==='type') return mgCmp(s.dir,x.t.label,y.t.label)||mgCmp(1,nameOf(x),nameOf(y));
@@ -2260,7 +2236,7 @@ function renderMgmtTab(){
     const sheat=Math.max(1,...data.flatMap(r=>M.win.map(mk=>r.vals[mk]||0)));
     const shade=(v,mk)=>{ if(!MG_LOADED.has(mk)) return `<td class="na ${mk===M.focus?'mgfocus':''}">n/a</td>`;
       return `<td class="${mk===M.focus?'mgfocus':''}" style="${v>0?`background:rgba(192,86,122,${(0.05+0.26*v/sheat).toFixed(3)})`:''}" title="${mkLabel(mk)}: ${inr(v)}">${v?inr(v):'–'}</td>`; };
-    document.getElementById('mgSpendTbl').style.minWidth=((byCat?270:170)+M.win.length*84+360)+'px';
+    document.getElementById('mgSpendTbl').style.minWidth=mgTableMin(cols)+'px';
     drawTable('mgSpendTbl',cols,
       lines.map(({r,sub})=>(byCat?[`<td class="l" title="${esc(r.t.label)}"><span class="dot" style="background:${r.t.color}"></span>${esc(abbr(r.t.label))}</td>`,`<td class="l" title="${esc(r.c.name)}">${esc(abbr(r.c.name))}</td>`]
                         : sub ? [`<td class="l" title="${esc(r.t.label)} › ${esc(r.c.name)}"><span class="mgtree">└</span>${esc(abbr(r.c.name))}</td>`]
@@ -2296,12 +2272,13 @@ function renderMgmtTab(){
     (DATA.expDateFallback ? ` — ${DATA.expDateFallback} of ${DATA.expCount} spend records have no Expense Date and use their entry date` : '')+`. `+
     `Increase / decrease compares each month with the previous calendar month`+
     (M.focus===CUR_MK ? (state.mg.basis==='lfl' ? `; because ${mkLabel(CUR_MK)} is still running, it is compared day-for-day (1–${CUR_DAY}) with ${mkLabel(mkPrev(CUR_MK))}. Switch to “Full previous month” to compare against the whole month.` : `; ${mkLabel(CUR_MK)} is month-to-date and is being compared with the whole of ${mkLabel(mkPrev(CUR_MK))}, so it will usually read lower.`) : '.')+
-    ` Credit colours are neutral (blue = more, amber = less); spend uses red for an increase and green for a decrease. Branch, zone, exp-type and customer-segment filters apply; the date-range bar does not. `+
+    ` Spend uses red for an increase and green for a decrease. Each section has its own branch picker; the headline cards and observations always cover every branch in scope. Exp-type tiles and the customer-segment filter apply; the date-range bar does not. `+
     `Data: records already synced to this browser by the Ledger${notLoaded.length?` — <b>${notLoaded.map(mkLabel).join(', ')} not loaded</b>, open those months in the Ledger to include them`:''}.`;
 }
 let MG_LAST = null;
 
 /* ---- controls ---- */
+['1','2','4'].forEach(n=>{ document.getElementById('mgBr'+n).onchange=e=>{ state.mg['br'+n]=e.target.value; render(); }; });
 document.getElementById('mgExpAll').onclick=()=>{ TYPES.forEach(t=>state.mg.spOpen.add(t.i)); render(); };
 document.getElementById('mgColAll').onclick=()=>{ state.mg.spOpen.clear(); render(); };
 document.getElementById('mgSpCat').onchange=e=>{ state.mg.spCat=e.target.value; render(); };
@@ -2310,9 +2287,6 @@ document.querySelectorAll('.tabs[data-group="mgsp"] .tab').forEach(b=>b.onclick=
   document.querySelectorAll('.tabs[data-group="mgsp"] .tab').forEach(x=>x.classList.toggle('on',x===b)); render(); });
 document.getElementById('mgFocus').onchange=e=>{ state.mg.focus=e.target.value; render(); };
 document.getElementById('mgSpan').onchange=e=>{ state.mg.span=+e.target.value; render(); };
-document.querySelectorAll('.tabs[data-group="mgc"] .tab').forEach(b=>b.onclick=()=>{
-  state.mg.cview=b.dataset.mgc;
-  document.querySelectorAll('.tabs[data-group="mgc"] .tab').forEach(x=>x.classList.toggle('on',x===b)); render(); });
 document.querySelectorAll('.tabs[data-group="mgs"] .tab').forEach(b=>b.onclick=()=>{
   state.mg.sview=b.dataset.mgs; state.mg.spSort={col:'chg',dir:-1};
   document.querySelectorAll('.tabs[data-group="mgs"] .tab').forEach(x=>x.classList.toggle('on',x===b)); render(); });
@@ -2336,35 +2310,26 @@ document.getElementById('mgExport').onclick=()=>{
   const add=(name,rows,widths)=>{ const ws=XLSX.utils.aoa_to_sheet(head.concat(rows)); if(widths) ws['!cols']=widths.map(w=>({wch:w})); XLSX.utils.book_append_sheet(wb,ws,name); };
 
   add('1 Credit Branch x Month',
-    [['Branch','Zone'].concat(M.win.map(mk=>mkLabel(mk)+(mk===CUR_MK?' (MTD)':''))).concat(['Total','Avg / month','Share %'])]
+    [[`Branches: ${M.br1Label}`],['Branch','Zone'].concat(M.win.map(mk=>mkLabel(mk)+(mk===CUR_MK?' (MTD)':''))).concat(['Total','Avg / month','Share %'])]
       .concat(M.crRows.slice().sort((a,b)=>b.total-a.total).map(r=>[r.b.code,r.b.zone].concat(M.win.map(mk=>MG_LOADED.has(mk)?num(r.vals[mk]):'n/a'))
         .concat([num(r.total),num(r.avg),M.crGrand?Math.round(r.total/M.crGrand*1000)/10:0])))
       .concat([['Total',''].concat(M.win.map(mk=>MG_LOADED.has(mk)?num(M.crMonth[mk]):'n/a')).concat([num(M.crGrand),'',100])]),
     [22,12].concat(M.win.map(()=>13)).concat([14,13,9]));
 
   add('2 Spend Branch x Month',
-    [[`Category: ${M.sbLabel}`],['Branch / Category','Zone'].concat(M.win.map(mk=>mkLabel(mk)+(mk===CUR_MK?' (MTD)':''))).concat(['Total','Avg / month','Share %','Change ₹ vs prev'])]
+    [[`Branches: ${M.br2Label} · Category: ${M.sbLabel}`],['Branch / Category','Zone'].concat(M.win.map(mk=>mkLabel(mk)+(mk===CUR_MK?' (MTD)':''))).concat(['Total','Avg / month','Share %','Change ₹ vs prev'])]
       .concat(M.sbRows.slice().sort((a,b)=>b.total-a.total).flatMap(r=>[[r.b.code,r.b.zone].concat(M.win.map(mk=>MG_LOADED.has(mk)?num(r.vals[mk]):'n/a'))
           .concat([num(r.total),num(r.avg),M.sbGrand?Math.round(r.total/M.sbGrand*1000)/10:0, r.ch.st==='na'?'n/a':num(r.ch.d)])]
         .concat(M.sbSel[0]==='c'?[]:r.subs.map(x=>['   '+x.label,''].concat(M.win.map(mk=>MG_LOADED.has(mk)?num(x.vals[mk]):'n/a')).concat([num(x.total),num(x.avg),'','']))) ))
       .concat([['Total',''].concat(M.win.map(mk=>MG_LOADED.has(mk)?num(M.sbMonth[mk]):'n/a')).concat([num(M.sbGrand),'',100,''])]),
     [30,12].concat(M.win.map(()=>13)).concat([14,13,9,15]));
 
-  add('3 Credit Change',
-    [['Branch','Zone',M.prevLabel,M.curLabel,'Change ₹','Change %','Status']]
-      .concat(M.chRows.slice().sort((a,b)=>b.ch.d-a.ch.d).map(r=>[r.b.code,r.b.zone,num(r.ch.prev),num(r.ch.cur),num(r.ch.d),pctN(r.ch),MG_STATUS[r.ch.st]]))
-      .concat([['Total','',num(M.crTot.prev),num(M.crTot.cur),num(M.crTot.d),pctN(M.crTot),MG_STATUS[M.crTot.st]]])
-      .concat([[],['Month-on-month change (₹)'],['Branch','Zone'].concat(M.win.slice(1).map(mk=>mkLabel(mk)+' vs '+mkLabel(mkPrev(mk))))])
-      .concat(M.chRows.map(r=>[r.b.code,r.b.zone].concat(M.win.slice(1).map(mk=>r.cells[mk].st==='na'?'n/a':num(r.cells[mk].d)))))
-      .concat([['Total',''].concat(M.win.slice(1).map(mk=>M.crMonthChg[mk].st==='na'?'n/a':num(M.crMonthChg[mk].d)))]),
-    [22,12,15,15,13,10,14]);
-
   const spSheet=(rows,byCat)=>[(byCat?['Exp Type','Exp Category']:['Exp Type']).concat(M.win.map(mk=>mkLabel(mk)+(mk===CUR_MK?' (MTD)':''))).concat(['Change ₹ ('+M.curLabel+' vs '+M.prevLabel+')','Change %','Status'])]
     .concat(rows.slice().sort((a,b)=>b.ch.d-a.ch.d).flatMap(r=>[(byCat?[r.t.label,r.c.name]:[r.t.label]).concat(M.win.map(mk=>MG_LOADED.has(mk)?num(r.vals[mk]):'n/a')).concat([num(r.ch.d),pctN(r.ch),MG_STATUS[r.ch.st]])]
       .concat(byCat?[]:M.catRows.filter(c=>c.c.ti===r.t.i).sort((a,b)=>b.ch.d-a.ch.d).map(c=>['   └ '+c.c.name].concat(M.win.map(mk=>MG_LOADED.has(mk)?num(c.vals[mk]):'n/a')).concat([num(c.ch.d),pctN(c.ch),MG_STATUS[c.ch.st]])))))
     .concat([(byCat?['Total','']:['Total']).concat(M.win.map(mk=>MG_LOADED.has(mk)?num(M.spMonth[mk]):'n/a')).concat([num(M.spTot.d),pctN(M.spTot),MG_STATUS[M.spTot.st]])]);
-  add('4a Spend by Exp Type', spSheet(M.typeRows,false), [28].concat(M.win.map(()=>13)).concat([22,10,14]));
-  add('4b Spend by Exp Category', spSheet(M.catRows,true), [26,30].concat(M.win.map(()=>13)).concat([22,10,14]));
+  add('3a Spend by Exp Type', [[`Branches: ${M.br4Label}`]].concat(spSheet(M.typeRows,false)), [28].concat(M.win.map(()=>13)).concat([22,10,14]));
+  add('3b Spend by Exp Category', [[`Branches: ${M.br4Label}`]].concat(spSheet(M.catRows,true)), [26,30].concat(M.win.map(()=>13)).concat([22,10,14]));
   add('Observations', mgObservations(M).map(o=>[o.t]), [140]);
 
   XLSX.writeFile(wb, `Prostarm_Management_Report_${M.focus}.xlsx`);
@@ -2495,6 +2460,7 @@ function render(){
   document.getElementById('tabBranch').classList.toggle('hide',state.tab!=='branch');
   document.getElementById('tabCustomer').classList.toggle('hide',state.tab!=='customer');
   document.getElementById('tabMgmt').classList.toggle('hide',state.tab!=='mgmt');
+  document.body.classList.toggle('mg-mode', state.tab==='mgmt');
   /* the date-range bar does not drive the Management View — dim it so that is visible */
   document.querySelector('.datebar').style.opacity = state.tab==='mgmt' ? '.5' : '';
   document.querySelector('.datebar').title = state.tab==='mgmt' ? 'The Management View compares whole calendar months; the date range does not apply here.' : '';
