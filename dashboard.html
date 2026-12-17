@@ -1862,6 +1862,7 @@ function feedAnalytics(key, rows) {
       if (!e || !e.id || e._pending) return;
       cur[e.id] = { id: e.id, branch: e.branch, direction: e.direction, category: e.category, expenseType: e.expenseType,
                     expenseAmount: e.expenseAmount, receivedAmount: e.receivedAmount, date: e.date,
+                    expenseDate: e.direction === 'out' ? expDateOf(e) : '',   // Analytics books spend on the Expense Date
                     customerName: e.customerName, bizCategory: e.bizCategory, person: e.person };
     });
     IDBKV.setItem(ANALYTICS_KEY, JSON.stringify(cur));
@@ -1881,8 +1882,11 @@ function fullLoadBanner() {
     ${fullState === 'partial' ? '' : '<button class="btn sm secondary" onclick="manualSync(event)" style="margin-left:auto;">Retry</button>'}</div>`;
 }
 function monthViewOn() { return MONTH_VIEW && isConfigured(API_ENDPOINTS.GET_RECORDS); }
-/* Ledger screen = one month. Verify / audit / queries / critical need pending items from every month. */
-function datasetKey() { return (monthViewOn() && (currentView === 'ledger' || currentView === 'critical' || currentView === 'queries' || currentView === 'config')) ? selectedMonth : ''; }
+/* Ledger screen = one month. Audit needs pending items from every month.
+   Pending Verification ('verify') deliberately shares the Ledger's dataset: opening it
+   must NOT trigger a second sync — it lists exactly what the Ledger has already synced,
+   so the tab badge and the page always show the same count. Use the Sync button to refresh. */
+function datasetKey() { return (monthViewOn() && (currentView === 'ledger' || currentView === 'verify' || currentView === 'critical' || currentView === 'queries' || currentView === 'config')) ? selectedMonth : ''; }
 function entriesKey() {
   const k = (loadedKey === null) ? datasetKey() : loadedKey;
   return k ? LOCAL_ENTRIES_KEY + ':' + k : LOCAL_ENTRIES_KEY;
