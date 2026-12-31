@@ -1622,7 +1622,9 @@ window.ProstarmCrypto = (function () {
       brSel.style.display = needBranch ? '' : 'none';
       if (needBranch) {
         const snap = (window.ProstarmRBAC && ProstarmRBAC.snapshot) ? ProstarmRBAC.snapshot() : { branches: [] };
-        const bList = (snap.branches && snap.branches.length) ? snap.branches : [];
+        const bList = (snap.branches && snap.branches.length)
+          ? snap.branches.filter(b => b && b.code && String(b.code).trim().toUpperCase() !== 'ALL')
+          : [];
         const wantMode = isMgrPrev ? ('mgr:' + activePreviewRole) : 'single';
         if (bList.length && brSel.dataset.mode !== wantMode) {
           const escOpt = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -1728,9 +1730,11 @@ window.ProstarmCrypto = (function () {
     }
 
     const snap = (window.ProstarmRBAC && ProstarmRBAC.snapshot) ? ProstarmRBAC.snapshot() : { branches: [] };
-    const allBr = (snap.branches && snap.branches.length)
+    const rawBr = (snap.branches && snap.branches.length)
       ? snap.branches.map(b => b.code)
       : (Array.isArray(realAdmin.branches) && realAdmin.branches.length ? realAdmin.branches.slice() : ['MH_HO']);
+    const allBr = rawBr.filter(c => c && String(c).trim().toUpperCase() !== 'ALL');
+    if (!allBr.length) allBr.push('MH_HO');
 
     let scopedBranches = allBr.slice();
     let chosenBranch = String(branchCode || '').trim();
@@ -1772,15 +1776,19 @@ window.ProstarmCrypto = (function () {
     mountRoute(landing, true);
   }
 
-  window.__PROSTARM_PREVIEW_ROLE = applyRolePreview;
+  window.__PROSTARM_PREVIEW_ROLE = function (roleKey, branchCode) {
+    setTimeout(() => applyRolePreview(roleKey, branchCode), 0);
+  };
 
   window.__PROSTARM_OPEN_DASH_VIEW = function (viewId) {
-    try { safeSessionSet('prostarm:dash_target_view', viewId); } catch (e) {}
-    const cachedDash = frameCache.get('dashboard');
-    mountRoute('dashboard', true);
-    if (cachedDash && cachedDash.contentWindow && typeof cachedDash.contentWindow.__PROSTARM_SET_VIEW === 'function') {
-      try { cachedDash.contentWindow.__PROSTARM_SET_VIEW(viewId); } catch (e) {}
-    }
+    setTimeout(() => {
+      try { safeSessionSet('prostarm:dash_target_view', viewId); } catch (e) {}
+      const cachedDash = frameCache.get('dashboard');
+      mountRoute('dashboard', true);
+      if (cachedDash && cachedDash.contentWindow && typeof cachedDash.contentWindow.__PROSTARM_SET_VIEW === 'function') {
+        try { cachedDash.contentWindow.__PROSTARM_SET_VIEW(viewId); } catch (e) {}
+      }
+    }, 0);
   };
 
   function buildPageHtml(route) {
